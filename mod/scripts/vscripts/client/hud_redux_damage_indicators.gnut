@@ -1,0 +1,380 @@
+untyped
+
+global function Cl_DamageIndicator_Init
+global function PlayerDidDamageText
+global function HudRedux_PlayerDidDamageTextWithKill
+global function HudRedux_TestDamageNumbers
+global function HudRedux_TestDamageNumbersFixed
+global function HudRedux_ClearDamageNumbers
+global function HudRedux_DamageDiag
+
+const vector HUDREDUX_OUTGOING_FIXED_POS = <0.50, 0.42, 0>
+const vector HUDREDUX_CRIT_COLOR = <0.9, 0.55, 0.3>
+const vector HUDREDUX_KILL_COLOR = <1.0, 0.35, 0.35>
+const vector HUDREDUX_NORMAL_COLOR = <0.9, 0.9, 0.9>
+
+float OUTGOING_DAMAGE_TEXT_STACKING_FADE_TIME = 0.5
+float OUTGOING_DAMAGE_TEXT_STACKING_DURATION = 1.3
+float OUTGOING_DAMAGE_TEXT_STACKING_STAY_TIME = 0.8
+float OUTGOING_DAMAGE_TEXT_SMALL_FADE_TIME = 0.5
+
+var lastOutgoingDamageTextRui = null
+var aspectRatioFixTopo = null
+float[2]& screenSize = [1920, 1080]
+array<var> hudreduxLooseDamageRuis = []
+bool hudreduxDamageInitialized = false
+bool hudreduxDamageSignalRegistered = false
+bool hudreduxPrintedDebugEnable = false
+
+struct OutgoingDamageData
+{
+    float damage
+    int accumelatedHits
+    float lastHitTime
+    bool isLastHitCrit
+    bool isLastHitKill
+    vector msgPos
+}
+
+table<entity, OutgoingDamageData> damageIndicators
+
+vector function HudRedux_GetDamageColor( bool isCrit, bool isKill )
+{
+    if ( isKill )
+        return HUDREDUX_KILL_COLOR
+    if ( isCrit )
+        return HUDREDUX_CRIT_COLOR
+    return HUDREDUX_NORMAL_COLOR
+}
+
+bool function HudRedux_IsKillShot( entity victim )
+{
+    if ( !IsValid( victim ) )
+        return false
+
+    if ( !IsAlive( victim ) )
+        return true
+
+    if ( victim.GetHealth() <= 0 )
+        return true
+
+    return false
+}
+
+
+void function HudRedux_RegisterDamageSignals()
+{
+    if ( hudreduxDamageSignalRegistered )
+        return
+
+    RegisterSignal( "HudReduxDamageEnd" )
+    hudreduxDamageSignalRegistered = true
+}
+
+void function Cl_DamageIndicator_Init()
+{
+    if ( hudreduxDamageInitialized )
+        return
+
+    hudreduxDamageInitialized = true
+    HudRedux_RegisterDamageSignals()
+    HudRedux_EnsureRuiRuntime()
+    HudRedux_SyncCompatConVars()
+    thread HudRedux_CompatConVarSyncThink()
+    thread HudRedux_DamageSettingsThink()
+    thread HudRedux_DebugEnableThink()
+
+    if ( GetConVarBool( "hudredux_damage_debug" ) )
+        HudRedux_DamageDiag()
+}
+
+void function HudRedux_EnsureRuiRuntime()
+{
+    HudRedux_RegisterDamageSignals()
+
+    if ( aspectRatioFixTopo != null )
+        return
+
+    screenSize = GetScreenSize()
+    float right = (screenSize[1] / 9.0) * 16.0
+    float down = screenSize[1]
+    float xOffset = (screenSize[0] - right) / 2
+    aspectRatioFixTopo = RuiTopology_CreatePlane( <xOffset, 0, 0>, <right, 0, 0>, <0, down, 0>, false )
+}
+
+void function HudRedux_SyncCompatConVars()
+{
+    SetConVarFloat( "comp_hud_damage_indicator", GetConVarBool( "hudredux_damage_enabled" ) ? 1.0 : 0.0 )
+    SetConVarFloat( "comp_hud_damage_indicator_duration", GetConVarFloat( "hudredux_damage_outgoing_duration" ) )
+    SetConVarFloat( "comp_hud_damage_indicator_fade_time", GetConVarFloat( "hudredux_damage_outgoing_fade_time" ) )
+}
+
+void function HudRedux_CompatConVarSyncThink()
+{
+    for ( ;; )
+    {
+        HudRedux_SyncCompatConVars()
+        wait 0.25
+    }
+}
+
+void function HudRedux_DebugEnableThink()
+{
+    for ( ;; )
+    {
+        if ( GetConVarBool( "hudredux_damage_debug" ) && !hudreduxPrintedDebugEnable )
+        {
+            hudreduxPrintedDebugEnable = true
+            HudRedux_DamageDiag()
+        }
+        else if ( !GetConVarBool( "hudredux_damage_debug" ) )
+        {
+            hudreduxPrintedDebugEnable = false
+        }
+
+        wait 0.5
+    }
+}
+
+void function HudRedux_DamageSettingsThink()
+{
+    for ( ;; )
+    {
+        OUTGOING_DAMAGE_TEXT_STACKING_FADE_TIME = GetConVarFloat( "hudredux_damage_outgoing_fade_time" )
+        OUTGOING_DAMAGE_TEXT_STACKING_DURATION = GetConVarFloat( "hudredux_damage_outgoing_duration" )
+        OUTGOING_DAMAGE_TEXT_SMALL_FADE_TIME = GetConVarFloat( "hudredux_damage_small_fade_time" )
+        OUTGOING_DAMAGE_TEXT_STACKING_STAY_TIME = OUTGOING_DAMAGE_TEXT_STACKING_DURATION - OUTGOING_DAMAGE_TEXT_STACKING_FADE_TIME
+        if ( OUTGOING_DAMAGE_TEXT_STACKING_STAY_TIME < 0.0 )
+            OUTGOING_DAMAGE_TEXT_STACKING_STAY_TIME = 0.0
+        wait 0.1
+    }
+}
+
+void function HudRedux_DamageDiag()
+{
+    printt( "[HudRedux][Damage] diag initialized=", hudreduxDamageInitialized,
+        " signalRegistered=", hudreduxDamageSignalRegistered,
+        " enabled=", GetConVarBool( "hudredux_damage_enabled" ),
+        " comp=", GetConVarBool( "comp_hud_damage_indicator" ),
+        " world=", GetConVarBool( "hudredux_damage_use_world_position" ),
+        " entrypoint=PlayerDidDamageText" )
+}
+
+void function HudRedux_RegisterLooseRui( var rui )
+{
+    if ( rui != null )
+        hudreduxLooseDamageRuis.append( rui )
+}
+
+void function HudRedux_UnregisterLooseRui( var rui )
+{
+    for ( int i = hudreduxLooseDamageRuis.len() - 1; i >= 0; i-- )
+    {
+        if ( hudreduxLooseDamageRuis[i] == rui )
+            hudreduxLooseDamageRuis.remove( i )
+    }
+}
+
+void function HudRedux_DestroyLooseRui( var rui )
+{
+    if ( rui == null )
+        return
+    HudRedux_UnregisterLooseRui( rui )
+    RuiDestroyIfAlive( rui )
+}
+
+void function HudRedux_ClearDamageNumbers()
+{
+    foreach ( victim, data in damageIndicators )
+    {
+        if ( IsValid( victim ) )
+            victim.Signal( "HudReduxDamageEnd" )
+    }
+    damageIndicators.clear()
+
+    for ( int i = hudreduxLooseDamageRuis.len() - 1; i >= 0; i-- )
+    {
+        RuiDestroyIfAlive( hudreduxLooseDamageRuis[i] )
+        hudreduxLooseDamageRuis.remove( i )
+    }
+}
+
+vector function WorldToScreenPos( vector position )
+{
+    array pos = expect array( Hud.ToScreenSpace( position ) )
+
+    float aspectRatio = screenSize[0] / screenSize[1]
+    float targetAspectRatio = 1.77777778
+    return <float( pos[0] ) / screenSize[0] / aspectRatio * targetAspectRatio, float( pos[1] ) / screenSize[1], 0>
+}
+
+vector function HudRedux_GetDisplayPos( vector damagePosition )
+{
+    if ( GetConVarBool( "hudredux_damage_use_world_position" ) )
+        return WorldToScreenPos( damagePosition ) - <0, 0.01, 0>
+
+    return HUDREDUX_OUTGOING_FIXED_POS
+}
+
+string function RecursiveCommas( int n, bool recursed = false )
+{
+    int rest = n % 1000
+    n /= 1000
+
+    if ( n > 0 )
+        return RecursiveCommas( n ) + "," + format( "%03i", rest )
+
+    return rest.tostring()
+}
+
+void function CreateStackingDamageFlyout( entity s, float damage, bool isCrit, bool isKill, vector msgPos )
+{
+    s.EndSignal( "OnDestroy" )
+    s.EndSignal( "HudReduxDamageEnd" )
+
+    var rui = RuiCreate( $"ui/cockpit_console_text_top_left.rpak", aspectRatioFixTopo, RUI_DRAW_HUD, 0 )
+    HudRedux_RegisterLooseRui( rui )
+    RuiSetInt( rui, "maxLines", 1 )
+    RuiSetInt( rui, "lineNum", 0 )
+    RuiSetFloat2( rui, "msgPos", HudRedux_GetDisplayPos( msgPos ) )
+    RuiSetString( rui, "msgText", RecursiveCommas( damage.tointeger() ) )
+    RuiSetFloat3( rui, "msgColor", HudRedux_GetDamageColor( isCrit, isKill ) )
+    RuiSetFloat( rui, "msgFontSize", GetConVarFloat( "hudredux_damage_stack_font_size" ) )
+    RuiSetFloat( rui, "msgAlpha", 0.9 )
+    RuiSetFloat( rui, "thicken", -0.15 )
+
+    OutgoingDamageData data
+    data.damage = damage
+    data.isLastHitCrit = isCrit
+    data.isLastHitKill = isKill
+    data.accumelatedHits = 1
+    data.msgPos = msgPos
+    data.lastHitTime = Time()
+    damageIndicators[s] <- data
+
+    OnThreadEnd(
+        function() : ( rui, s )
+        {
+            HudRedux_DestroyLooseRui( rui )
+            if ( s in damageIndicators )
+                delete damageIndicators[s]
+        }
+    )
+
+    while ( Time() - data.lastHitTime <= OUTGOING_DAMAGE_TEXT_STACKING_STAY_TIME + OUTGOING_DAMAGE_TEXT_STACKING_FADE_TIME )
+    {
+        RuiSetString( rui, "msgText", RecursiveCommas( data.damage.tointeger() ) )
+        RuiSetFloat2( rui, "msgPos", HudRedux_GetDisplayPos( data.msgPos ) )
+        RuiSetFloat( rui, "msgAlpha", GraphCapped( Time() - data.lastHitTime, OUTGOING_DAMAGE_TEXT_STACKING_STAY_TIME, OUTGOING_DAMAGE_TEXT_STACKING_STAY_TIME + OUTGOING_DAMAGE_TEXT_STACKING_FADE_TIME, 0.9, 0.0 ) )
+        RuiSetFloat3( rui, "msgColor", HudRedux_GetDamageColor( data.isLastHitCrit, data.isLastHitKill ) )
+        WaitFrame()
+    }
+}
+
+void function AddSmallDamageTextFlyout( float damage, bool isCrit, bool isKill, vector msgPos )
+{
+    var rui = RuiCreate( $"ui/cockpit_console_text_top_left.rpak", aspectRatioFixTopo, RUI_DRAW_HUD, 0 )
+    HudRedux_RegisterLooseRui( rui )
+    RuiSetInt( rui, "maxLines", 1 )
+    RuiSetInt( rui, "lineNum", 0 )
+    RuiSetFloat2( rui, "msgPos", HudRedux_GetDisplayPos( msgPos ) )
+    RuiSetString( rui, "msgText", RecursiveCommas( damage.tointeger() ) )
+    RuiSetFloat3( rui, "msgColor", HudRedux_GetDamageColor( isCrit, isKill ) )
+    RuiSetFloat( rui, "msgFontSize", GetConVarFloat( "hudredux_damage_small_font_size" ) )
+    RuiSetFloat( rui, "msgAlpha", 0.5 )
+    RuiSetFloat( rui, "thicken", 0.0 )
+
+    OnThreadEnd(
+        function() : ( rui )
+        {
+            HudRedux_DestroyLooseRui( rui )
+        }
+    )
+
+    float startTime = Time()
+    float fadeTime = OUTGOING_DAMAGE_TEXT_SMALL_FADE_TIME
+    if ( fadeTime < 0.05 )
+        fadeTime = 0.05
+
+    while ( Time() - startTime < fadeTime )
+    {
+        float elapsed = Time() - startTime
+        float alpha = Graph( elapsed, 0, fadeTime, 0.5, 0.0 )
+        vector posOffset = <0, 0.01, 0>
+        posOffset.y += Graph( elapsed, 0, fadeTime, 0, -0.05 )
+        RuiSetFloat( rui, "msgAlpha", alpha )
+        RuiSetFloat2( rui, "msgPos", HudRedux_GetDisplayPos( msgPos ) + posOffset )
+        WaitFrame()
+    }
+}
+
+void function PlayerDidDamageText( float damage, vector damagePosition, entity victim, bool isCrit, bool isIneffective )
+{
+    HudRedux_PlayerDidDamageTextInternal( damage, damagePosition, victim, isCrit, isIneffective, false )
+}
+
+void function HudRedux_PlayerDidDamageTextWithKill( float damage, vector damagePosition, entity victim, bool isCrit, bool isIneffective, bool isKill )
+{
+    HudRedux_PlayerDidDamageTextInternal( damage, damagePosition, victim, isCrit, isIneffective, isKill )
+}
+
+void function HudRedux_PlayerDidDamageTextInternal( float damage, vector damagePosition, entity victim, bool isCrit, bool isIneffective, bool isKill )
+{
+    HudRedux_EnsureRuiRuntime()
+
+    if ( GetConVarBool( "hudredux_damage_debug" ) )
+        printt( "[HudRedux][Damage] PlayerDidDamageText", damage, damagePosition, victim, isCrit, isIneffective, "kill=", isKill )
+
+    if ( !GetConVarBool( "hudredux_damage_enabled" ) )
+        return
+    if ( !GetConVarBool( "comp_hud_damage_indicator" ) )
+        return
+    if ( !IsValid( victim ) )
+        return
+    if ( damage <= 0.0 )
+        return
+    if ( isIneffective )
+        return
+
+    if ( GetConVarBool( "hudredux_damage_small_numbers" ) )
+        thread AddSmallDamageTextFlyout( damage, isCrit, isKill, damagePosition )
+
+    if ( victim in damageIndicators )
+    {
+        OutgoingDamageData data = damageIndicators[victim]
+        data.lastHitTime = Time()
+        data.damage += damage
+        data.isLastHitCrit = isCrit
+        data.isLastHitKill = isKill
+        data.msgPos = damagePosition
+        data.accumelatedHits++
+    }
+    else
+    {
+        thread CreateStackingDamageFlyout( victim, damage, isCrit, isKill, damagePosition )
+    }
+}
+
+void function HudRedux_TestDamageNumbers()
+{
+    HudRedux_EnsureRuiRuntime()
+
+    entity player = GetLocalViewPlayer()
+    if ( !IsValid( player ) )
+        player = GetLocalClientPlayer()
+
+    vector pos = <0, 0, 0>
+    if ( IsValid( player ) )
+        pos = player.CameraPosition() + AnglesToForward( player.CameraAngles() ) * 256.0
+
+    PlayerDidDamageText( 123.0, pos, player, false, false )
+}
+
+void function HudRedux_TestDamageNumbersFixed()
+{
+    HudRedux_EnsureRuiRuntime()
+    bool oldWorldPos = GetConVarBool( "hudredux_damage_use_world_position" )
+    SetConVarFloat( "hudredux_damage_use_world_position", 0.0 )
+    HudRedux_TestDamageNumbers()
+    SetConVarFloat( "hudredux_damage_use_world_position", oldWorldPos ? 1.0 : 0.0 )
+}

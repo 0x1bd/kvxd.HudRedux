@@ -1,0 +1,99 @@
+{
+    "Name": "HUD Redux",
+    "LoadPriority": 6,
+    "Version": "0.6.3",
+    "Description": " Titanfall 2 Northstar Client mod for a better HUD",
+    "Scripts": [
+        {
+            "Path": "client/hud_redux_damage_indicators.gnut",
+            "RunOn": "CLIENT",
+            "ClientCallback": {
+                "After": "Cl_DamageIndicator_Init"
+            }
+        },
+        {
+            "Path": "client/hud_redux_nohud.gnut",
+            "RunOn": "CLIENT",
+            "ClientCallback": {
+                "After": "HudRedux_NoHud_Init"
+            }
+        },
+        {
+            "Path": "ui/ms_hud_redux.nut",
+            "RunOn": "UI",
+            "UICallback": {
+                "After": "HudRedux_SettingsInit"
+            }
+        }
+    ],
+    "Dependencies": {
+        "PLAYER_HAS_MOD_SETTINGS": "Mod Settings"
+    },
+    "ConVars": [
+        {
+            "Name": "hudredux_nohud_enabled",
+            "DefaultValue": "0",
+            "Flags": 16777216
+        },
+        {
+            "Name": "hudredux_damage_enabled",
+            "DefaultValue": "1",
+            "Flags": 16777216
+        },
+        {
+            "Name": "hudredux_damage_debug",
+            "DefaultValue": "0",
+            "Flags": 16777216
+        },
+        {
+            "Name": "hudredux_damage_small_numbers",
+            "DefaultValue": "1",
+            "Flags": 16777216
+        },
+        {
+            "Name": "hudredux_damage_use_world_position",
+            "DefaultValue": "1",
+            "Flags": 16777216
+        },
+        {
+            "Name": "hudredux_damage_outgoing_duration",
+            "DefaultValue": "1.3",
+            "Flags": 16777216
+        },
+        {
+            "Name": "hudredux_damage_outgoing_fade_time",
+            "DefaultValue": "0.5",
+            "Flags": 16777216
+        },
+        {
+            "Name": "hudredux_damage_small_fade_time",
+            "DefaultValue": "0.5",
+            "Flags": 16777216
+        },
+        {
+            "Name": "hudredux_damage_stack_font_size",
+            "DefaultValue": "28.0",
+            "Flags": 16777216
+        },
+        {
+            "Name": "hudredux_damage_small_font_size",
+            "DefaultValue": "18.0",
+            "Flags": 16777216
+        },
+        {
+            "Name": "comp_hud_damage_indicator",
+            "DefaultValue": "1",
+            "Flags": 16777216
+        },
+        {
+            "Name": "comp_hud_damage_indicator_duration",
+            "DefaultValue": "1.3",
+            "Flags": 16777216
+        },
+        {
+            "Name": "comp_hud_damage_indicator_fade_time",
+            "DefaultValue": "0.5",
+            "Flags": 16777216
+        }
+    ]
+}

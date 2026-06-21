@@ -1,0 +1,86 @@
+untyped
+
+global function HudRedux_NoHud_Init
+
+bool hudreduxNoHudInitialized = false
+bool hudreduxNoHudApplied = false
+bool hudreduxOriginalDrawVGui = true
+bool hudreduxOriginalRuiDraw = true
+
+void function HudRedux_NoHud_Init()
+{
+    if ( hudreduxNoHudInitialized )
+        return
+
+    hudreduxNoHudInitialized = true
+    hudreduxOriginalDrawVGui = GetConVarBool( "r_drawvgui" )
+    hudreduxOriginalRuiDraw = GetConVarBool( "rui_drawEnable" )
+    thread HudRedux_NoHudThink()
+}
+
+bool function HudRedux_IsMenuOpenForNoHud()
+{
+    try
+    {
+        if ( clGlobal.isMenuOpen || clGlobal.isSoloDialogMenuOpen )
+            return true
+    }
+    catch ( noHudMenuOpenEx )
+    {
+        return false
+    }
+
+    return false
+}
+
+bool function HudRedux_ShouldSuppressHud()
+{
+    if ( !GetConVarBool( "hudredux_nohud_enabled" ) )
+        return false
+    if ( HudRedux_IsMenuOpenForNoHud() )
+        return false
+    if ( !IsValid( GetLocalClientPlayer() ) )
+        return false
+    if ( !IsValid( GetLocalViewPlayer() ) )
+        return false
+
+    return true
+}
+
+void function HudRedux_ApplyNoHudState( bool suppress )
+{
+    if ( suppress )
+    {
+        SetConVarFloat( "r_drawvgui", 0.0 )
+        SetConVarFloat( "rui_drawEnable", 0.0 )
+    }
+    else
+    {
+        SetConVarFloat( "r_drawvgui", hudreduxOriginalDrawVGui ? 1.0 : 0.0 )
+        SetConVarFloat( "rui_drawEnable", hudreduxOriginalRuiDraw ? 1.0 : 0.0 )
+    }
+
+    hudreduxNoHudApplied = suppress
+}
+
+void function HudRedux_NoHudThink()
+{
+    for ( ;; )
+    {
+        bool suppress = HudRedux_ShouldSuppressHud()
+        if ( suppress != hudreduxNoHudApplied )
+        {
+            HudRedux_ApplyNoHudState( suppress )
+            if ( GetConVarBool( "hudredux_damage_debug" ) )
+                printt( "[HudRedux][NoHUD] suppress=", suppress )
+        }
+        else if ( suppress )
+        {
+            // Keep it suppressed if another script flips one of these draw cvars back on.
+            if ( GetConVarBool( "r_drawvgui" ) || GetConVarBool( "rui_drawEnable" ) )
+                HudRedux_ApplyNoHudState( true )
+        }
+
+        wait 0.1
+    }
+}
