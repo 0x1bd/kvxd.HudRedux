@@ -1,7 +1,7 @@
 {
     "Name": "HUD Redux",
-    "LoadPriority": 6,
-    "Version": "0.6.3",
+    "LoadPriority": 1,
+    "Version": "0.1.0",
     "Description": " Titanfall 2 Northstar Client mod for a better HUD",
     "Scripts": [
         {
